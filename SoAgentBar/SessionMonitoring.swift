@@ -100,3 +100,41 @@ enum ProjectGroupKey {
         return URL(fileURLWithPath: cwd).standardizedFileURL.path
     }
 }
+
+// MARK: - SessionFolderLabel
+
+/// 세션 행의 폴더 줄 표시 문자열 계산 (순수 함수).
+/// cwd가 프로젝트 하위 폴더로 내려가도 프로젝트 루트의 마지막 두 폴더를 유지한다.
+enum SessionFolderLabel {
+    /// - Returns: 표시할 문자열. 숨겨야 하면(Codex 등 빈 경로, cwd 읽기 실패 fallback) nil.
+    static func text(workingPath: String, projectDir: String) -> String? {
+        if workingPath.isEmpty || workingPath.contains("/.claude/projects/") { return nil }
+        return lastTwoFolders(of: projectRoot(workingPath: workingPath, projectDir: projectDir) ?? workingPath)
+    }
+
+    /// projectDir 인코딩은 경로의 영숫자가 아닌 문자를 "-"로 1:1 치환(UTF-16 단위)하므로 길이가 보존된다.
+    /// worktree 접미사(--claude-worktrees-xxx)를 뗀 길이만큼 workingPath를 잘라 프로젝트 루트를 구하되,
+    /// 인코딩 결과가 projectDir과 일치하고 경로 구성요소 경계에서 끝날 때만 인정한다.
+    private static func projectRoot(workingPath: String, projectDir: String) -> String? {
+        let base = projectDir.components(separatedBy: "--claude-worktrees").first ?? projectDir
+        let units = Array(workingPath.utf16)
+        let length = base.utf16.count
+        guard length > 0, units.count >= length else { return nil }
+        guard encode(Array(units[..<length])) == base else { return nil }
+        if units.count > length, units[length] != UInt16(UInt8(ascii: "/")) { return nil }
+        return String(utf16CodeUnits: Array(units[..<length]), count: length)
+    }
+
+    private static func encode(_ units: [UInt16]) -> String {
+        String(utf16CodeUnits: units.map { isASCIIAlnum($0) ? $0 : UInt16(UInt8(ascii: "-")) }, count: units.count)
+    }
+
+    private static func isASCIIAlnum(_ u: UInt16) -> Bool {
+        (0x30...0x39).contains(u) || (0x41...0x5A).contains(u) || (0x61...0x7A).contains(u)
+    }
+
+    private static func lastTwoFolders(of path: String) -> String {
+        let parts = (path as NSString).pathComponents.filter { $0 != "/" }
+        return parts.suffix(2).joined(separator: "/")
+    }
+}

@@ -4,15 +4,15 @@
     <title>so-agentbar</title>
     <link>https://sotthang.github.io/so-agentbar/appcast.xml</link>
     <item>
-      <title>Version 1.13.2</title>
-      <pubDate>Wed, 18 Nov 2026 05:41:35 +0000</pubDate>
-      <sparkle:version>1.13.2</sparkle:version>
-      <sparkle:shortVersionString>1.13.2</sparkle:shortVersionString>
+      <title>Version 1.14.0</title>
+      <pubDate>Wed, 23 Dec 2026 16:36:44 +0000</pubDate>
+      <sparkle:version>1.14.0</sparkle:version>
+      <sparkle:shortVersionString>1.14.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/sotthang/so-agentbar/releases/download/v1.13.2/so-agentbar.dmg"
-        sparkle:edSignature="LT+6RHjSmU91iq0djYjguM7rOINS85aYd7Uk0SXl4zRpedfiOK/GFyeSJxweqbvxOnvGjGTZgltJMzjC7InNCQ=="
-        length="3692073"
+        url="https://github.com/sotthang/so-agentbar/releases/download/v1.14.0/so-agentbar.dmg"
+        sparkle:edSignature="iJv3W6aMLBqpkZzgJAJF4ZtWbLJHASmJq809kZeomZA/sHUEh4/Qglsg4e13Du0EtculKsPc9vBcD1i2UVzXBA=="
+        length="3677113"
         type="application/x-apple-diskimage"
       />
     </item>

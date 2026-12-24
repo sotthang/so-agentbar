@@ -21,6 +21,7 @@ enum SessionSource: Hashable {
     case desktopCowork // Claude Desktop의 Cowork 탭 (VM)
     case codexCLI      // [NEW] OpenAI Codex CLI
     case codexVSCode   // [NEW] OpenAI Codex VSCode 확장
+    case grokBuild     // Grok Build IDE (agent-host-daemon)
 
     /// Codex 계열 여부
     var isCodexFamily: Bool {
@@ -99,9 +100,37 @@ struct ClaudeSession: Identifiable {
         switch source {
         case .codexCLI, .codexVSCode:
             return codexSessionStatus
+        case .grokBuild:
+            return grokSessionStatus
         default:
             return sessionStatus
         }
+    }
+
+    /// Grok transcripts have no per-line timestamps. Status comes from the last
+    /// parsed role / tool-call / turn_ended event plus lastContentChange age.
+    private var grokSessionStatus: SessionStatus {
+        if sawErrorEvent {
+            return .error
+        }
+        let age = Date().timeIntervalSince(lastContentChange)
+        if age > 300 { return .idle }
+
+        if lastEventType == "turn_ended" || (lastEventType == "assistant" && !lastAssistantHasToolUse) {
+            return .responded
+        }
+
+        if lastAssistantHasToolUse, let toolUseTime = lastToolUseTime,
+           !isToolAutoApproved(lastToolName) {
+            let timeSinceToolUse = Date().timeIntervalSince(toolUseTime)
+            let longRunning = lastToolName == "bash" || lastToolName == "shell"
+            let threshold: TimeInterval = longRunning ? 600 : 5
+            if timeSinceToolUse > threshold && age > threshold {
+                return .waitingForApproval
+            }
+        }
+
+        return .running
     }
 
     private var codexSessionStatus: SessionStatus {

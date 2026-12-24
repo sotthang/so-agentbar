@@ -80,6 +80,7 @@ class StatsStore: ObservableObject {
         case .xcode:                       day.xcodeSessions += 1
         case .desktopCowork:               day.cliSessions += 1
         case .codexCLI, .codexVSCode:      day.cliSessions += 1
+        case .grokBuild:                   day.cliSessions += 1
         }
 
         // 시간대별 활동 기록

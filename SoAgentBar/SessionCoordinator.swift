@@ -1,7 +1,7 @@
 import Foundation
 
 // MARK: - SessionCoordinator
-// 두 모니터(Claude + Codex)를 합성하고 onSessionsChanged를 단일 채널로 발행.
+// Claude, Codex, and Grok monitors publish through a single onSessionsChanged channel.
 
 final class SessionCoordinator {
 
@@ -11,20 +11,27 @@ final class SessionCoordinator {
     // MARK: Internals
     private let claudeMonitor: SessionMonitorProtocol
     private let codexMonitor: SessionMonitorProtocol
+    private let grokMonitor: SessionMonitorProtocol
     private var lastClaudeSessions: [ClaudeSession] = []
     private var lastCodexSessions: [ClaudeSession] = []
+    private var lastGrokSessions: [ClaudeSession] = []
     private var codexEnabled: Bool
+    private var grokEnabled: Bool
 
     // MARK: Init
 
     init(
         claudeMonitor: SessionMonitorProtocol? = nil,
         codexMonitor: SessionMonitorProtocol? = nil,
-        initialCodexEnabled: Bool = true
+        grokMonitor: SessionMonitorProtocol? = nil,
+        initialCodexEnabled: Bool = true,
+        initialGrokEnabled: Bool = true
     ) {
         self.claudeMonitor = claudeMonitor ?? ClaudeSessionMonitor()
         self.codexMonitor = codexMonitor ?? CodexSessionMonitor()
+        self.grokMonitor = grokMonitor ?? GrokSessionMonitor()
         self.codexEnabled = initialCodexEnabled
+        self.grokEnabled = initialGrokEnabled
     }
 
     // MARK: Public Methods
@@ -40,20 +47,30 @@ final class SessionCoordinator {
             self.lastCodexSessions = sessions
             self.publishMerged()
         }
+        grokMonitor.onSessionsChanged = { [weak self] sessions in
+            guard let self else { return }
+            self.lastGrokSessions = sessions
+            self.publishMerged()
+        }
         claudeMonitor.start()
         if codexEnabled {
             codexMonitor.start()
+        }
+        if grokEnabled {
+            grokMonitor.start()
         }
     }
 
     func stop() {
         claudeMonitor.stop()
         codexMonitor.stop()
+        grokMonitor.stop()
     }
 
     func updatePollInterval(_ interval: Double) {
         claudeMonitor.updatePollInterval(interval)
         codexMonitor.updatePollInterval(interval)
+        grokMonitor.updatePollInterval(interval)
     }
 
     /// Codex 모니터링 토글
@@ -68,6 +85,17 @@ final class SessionCoordinator {
         }
     }
 
+    func setGrokEnabled(_ enabled: Bool) {
+        grokEnabled = enabled
+        if enabled {
+            grokMonitor.start()
+        } else {
+            grokMonitor.stop()
+            lastGrokSessions = []
+            publishMerged()
+        }
+    }
+
     // MARK: Private
 
     private func publishMerged() {
@@ -75,6 +103,10 @@ final class SessionCoordinator {
         if codexEnabled {
             merged += lastCodexSessions
         }
+        if grokEnabled {
+            merged += lastGrokSessions
+        }
+        merged.sort { $0.lastModified > $1.lastModified }
         onSessionsChanged?(merged)
     }
 }

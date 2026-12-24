@@ -132,4 +132,14 @@ final class AgentModeDisplayNameTests: XCTestCase {
         XCTAssertEqual(agent.sourceBadgeName, "Codex VSCode",
                        ".codexVSCode sourceBadgeName → 'Codex VSCode' (AC-R1.2)")
     }
+
+    func test_grokBuild_sourceBadgeName_isGrok() {
+        let agent = makeAgent(source: .grokBuild)
+        XCTAssertEqual(agent.sourceBadgeName, "Grok")
+    }
+
+    func test_grokBuild_modeDisplayName_isGrok() {
+        let agent = makeAgent(source: .grokBuild)
+        XCTAssertEqual(agent.modeDisplayName, "Grok")
+    }
 }

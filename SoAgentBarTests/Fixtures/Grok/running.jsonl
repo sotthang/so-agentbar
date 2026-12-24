@@ -1,0 +1,2 @@
+{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Thursday, Dec 24, 2026, 10:39 AM (UTC+1)</timestamp>\n<user_query>\nTrack grok sessions\n</user_query>"}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"I'll inspect the session store."},{"type":"tool_use","name":"Read","input":{"path":"/tmp/meta.json"}}]}}

@@ -364,6 +364,22 @@ struct SettingsView: View {
                     Divider().padding(.leading, 16)
 
                     settingRow {
+                        Toggle(isOn: $store.monitorGrokSessions) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(store.t("Grok Build 세션 모니터링", "Monitor Grok Build sessions"))
+                                    .font(.system(size: 13))
+                                Text(store.t("~/.grok/agent-host-daemon의 Grok Build IDE 세션을 함께 표시합니다",
+                                             "Also show Grok Build IDE sessions from ~/.grok/agent-host-daemon"))
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .toggleStyle(.switch)
+                    }
+
+                    Divider().padding(.leading, 16)
+
+                    settingRow {
                         Toggle(isOn: $store.showIdleSessions) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(store.t("비활성 세션 표시", "Show idle sessions"))

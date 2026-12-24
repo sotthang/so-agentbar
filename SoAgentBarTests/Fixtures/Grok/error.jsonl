@@ -1,0 +1,2 @@
+{"role":"user","message":{"content":[{"type":"text","text":"hello"}]}}
+{"type":"turn_ended","status":"error","error":"migration"}

@@ -157,7 +157,9 @@ final class SubagentSessionIdentityTests: XCTestCase {
         let coordinator = SessionCoordinator(
             claudeMonitor: StubMonitor(emitting: polled),
             codexMonitor: StubMonitor(),
-            initialCodexEnabled: false
+            grokMonitor: StubMonitor(),
+            initialCodexEnabled: false,
+            initialGrokEnabled: false
         )
         var merged: [ClaudeSession] = []
         coordinator.onSessionsChanged = { merged = $0 }

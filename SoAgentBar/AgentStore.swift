@@ -94,6 +94,19 @@ enum OpenWith: String, CaseIterable {
             task.launchPath = "/usr/bin/open"
             task.arguments = ["-a", "Codex"]
             try? task.run()
+        case .grokBuild:
+            let grokApps = [
+                "/Applications/Grok Build.app",
+                (NSHomeDirectory() as NSString).appendingPathComponent("Applications/Grok Build.app")
+            ]
+            if let grokApp = grokApps.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+                NSWorkspace.shared.openApplication(
+                    at: URL(fileURLWithPath: grokApp),
+                    configuration: NSWorkspace.OpenConfiguration()
+                )
+            } else {
+                cliEditor.openInEditor(path: path)
+            }
         }
     }
 
@@ -220,6 +233,7 @@ struct Agent: Identifiable {
         case .desktopCowork: return "Cowork"
         case .codexCLI:      return "Codex"          // [NEW]
         case .codexVSCode:   return "Codex VSCode"   // [NEW]
+        case .grokBuild:     return "Grok"
         }
     }
 
@@ -229,6 +243,8 @@ struct Agent: Identifiable {
         switch source {
         case .codexCLI, .codexVSCode:
             return Self.codexApprovalLabel(codexApprovalPolicy)
+        case .grokBuild:
+            return "Grok"
         default:
             return Self.claudePermissionLabel(permissionMode)
         }
@@ -278,6 +294,14 @@ class AgentStore: ObservableObject {
         didSet {
             UserDefaults.standard.set(monitorCodexSessions, forKey: "monitorCodexSessions")
             coordinator.setCodexEnabled(monitorCodexSessions)
+        }
+    }
+
+    /// Grok Build IDE session monitoring toggle (Settings)
+    @Published var monitorGrokSessions: Bool {
+        didSet {
+            UserDefaults.standard.set(monitorGrokSessions, forKey: "monitorGrokSessions")
+            coordinator.setGrokEnabled(monitorGrokSessions)
         }
     }
 
@@ -547,6 +571,7 @@ class AgentStore: ObservableObject {
         self.showIdleSessions   = UserDefaults.standard.object(forKey: "showIdleSessions") as? Bool ?? true
         self.pollInterval       = UserDefaults.standard.object(forKey: "pollInterval") as? Double ?? 10.0
         self.monitorCodexSessions = UserDefaults.standard.object(forKey: "monitorCodexSessions") as? Bool ?? true
+        self.monitorGrokSessions = UserDefaults.standard.object(forKey: "monitorGrokSessions") as? Bool ?? true
         self.language           = AppLanguage(rawValue: UserDefaults.standard.string(forKey: "language") ?? "en") ?? .english
         self.menubarStyle       = MenubarStyle(rawValue: UserDefaults.standard.string(forKey: "menubarStyle") ?? "emoji") ?? .emoji
         // 이전 quotaDisplayMode 키 정리 (무해)
@@ -584,6 +609,9 @@ class AgentStore: ObservableObject {
         // init 시점의 토글 OFF 상태를 coordinator에 반영 (didSet은 초기화 시점에 발동 안 함)
         if !monitorCodexSessions {
             coordinator.setCodexEnabled(false)
+        }
+        if !monitorGrokSessions {
+            coordinator.setGrokEnabled(false)
         }
         coordinator.onSessionsChanged = { [weak self] sessions in
             // 현재 렌더 사이클이 끝난 뒤 실행되도록 한 번 더 async로 미룸
@@ -787,6 +815,7 @@ class AgentStore: ObservableObject {
             case .desktopCowork: srcStr = "desktopCowork"
             case .codexCLI:      srcStr = "codex"
             case .codexVSCode:   srcStr = "codexVSCode"
+            case .grokBuild:     srcStr = "grokBuild"
             }
             content.userInfo = ["workingPath": path, "source": srcStr]
         }

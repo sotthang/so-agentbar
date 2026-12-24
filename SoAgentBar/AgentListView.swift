@@ -404,6 +404,7 @@ struct AgentRowView: View {
         case .desktopCowork: return .orange
         case .codexCLI:      return .green
         case .codexVSCode:   return .teal
+        case .grokBuild:     return .indigo
         }
     }
 }
@@ -497,7 +498,7 @@ struct ProjectGroupView: View {
 
     /// 그룹 내 고유 source 목록 (순서 고정)
     private var uniqueSources: [SessionSource] {
-        let order: [SessionSource] = [.cli, .xcode, .desktopCode, .desktopCowork]
+        let order: [SessionSource] = [.cli, .xcode, .desktopCode, .desktopCowork, .codexCLI, .codexVSCode, .grokBuild]
         let present = Set(sessions.map(\.source))
         return order.filter { present.contains($0) }
     }
@@ -594,6 +595,11 @@ struct ProjectGroupView: View {
                 .font(.system(size: 9))
                 .foregroundColor(.teal)
                 .help("Codex VSCode")
+        case .grokBuild:
+            Image(systemName: "sparkles")
+                .font(.system(size: 9))
+                .foregroundColor(.indigo)
+                .help("Grok Build")
         }
     }
 }

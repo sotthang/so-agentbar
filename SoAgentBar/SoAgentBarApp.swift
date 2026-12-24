@@ -158,6 +158,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 case "xcode":         source = .xcode
                 case "desktopCode":   source = .desktopCode
                 case "desktopCowork": source = .desktopCowork
+                case "codex":         source = .codexCLI
+                case "codexVSCode":   source = .codexVSCode
+                case "grokBuild":     source = .grokBuild
                 default:              source = .cli
                 }
                 self.store.openProject(path, source: source)

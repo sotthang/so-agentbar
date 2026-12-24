@@ -5,7 +5,7 @@
 <h1 align="center">so-agentbar</h1>
 
 <p align="center">
-  macOS menu bar app that monitors your active Claude Code and Codex CLI agent sessions in real-time
+  macOS menu bar app that monitors your active Claude Code, Codex CLI, and Grok Build IDE agent sessions in real-time
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 
 ## Features
 
-- **Real-time Session Monitoring** — Automatically detects and tracks all running Claude and Codex CLI sessions: Claude (CLI, Xcode, Desktop Code, Cowork) and Codex (CLI, VSCode)
+- **Real-time Session Monitoring** — Automatically detects and tracks all running Claude, Codex CLI, and Grok Build IDE sessions: Claude (CLI, Xcode, Desktop Code, Cowork), Codex (CLI, VSCode), and Grok Build
 - **Subagent Grouping** — Sessions spawned via the `Agent` tool (e.g. SO-ADK pipelines) are folded under their parent session with a `🤖×N` badge. Click to expand the dropdown and see each subagent's type, current task, and last response on hover. While the parent waits, the parent row mirrors the most active subagent's status, and the parent's token/cost totals include every subagent's usage so you see the full pipeline cost in one place
 - **Source Badges** — Each session is labeled by origin (Code, Cowork, Xcode) so you always know where it's running. Click a Desktop session to open Claude Desktop directly
 - **Session Titles** — AI-generated session titles from Claude Desktop are shown automatically, replacing cryptic path names
@@ -66,7 +66,7 @@
 ## Requirements
 
 - macOS 14.0 (Sonoma) or later
-- Active [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [OpenAI Codex CLI](https://developers.openai.com/codex/cli) sessions
+- Active [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [OpenAI Codex CLI](https://developers.openai.com/codex/cli), or Grok Build IDE sessions
 
 ## Install
 
@@ -98,6 +98,14 @@ so-agentbar monitors Claude and Codex agent session logs via FSEvents, and fetch
 - **CLI & VSCode sessions** — `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`
 - Codex flushes its rollout JSONL in a batch at turn completion (not as a streaming write), so a Codex session's status updates **after each turn completes** rather than mid-response. Click a Codex session to open the Codex.app.
 - Usage tracking parses local JSONL logs over a **24-hour rolling window**, extracting token counts per model and estimating costs. Since Codex has no public quota API, usage is displayed as **estimated** and includes a "Cost N/A" indicator when model unit prices are unknown (e.g., `gpt-5-codex`).
+
+**Grok Build sessions**:
+- **IDE sessions** — `~/.grok/agent-host-daemon/sessions/<id>/meta.json` for title, workspace, and archive state, plus `session.sqlite` for the live prompt log
+- JSONL exports under `~/.grok/agent-host-daemon/projects/<slug>/agent-transcripts/<id>/<id>.jsonl` are used when a session has no SQLite store
+- **CLI sessions** — the same layout under `~/.grok/agent-host/` when that directory exists
+- Subagent transcripts under `.../agent-transcripts/<id>/subagents/` are grouped under the parent session
+- Archived chats are hidden. Transcripts do not currently include token counts, so Grok rows show status and title without a cost estimate
+- Click a Grok session to open Grok Build when it is installed, otherwise the workspace in the configured editor
 
 ### Usage Monitoring
 
@@ -159,6 +167,7 @@ Tested on macOS 27.
 | Clipboard History | Enable or disable clipboard history tracking and display |
 | Dock Pin | Keep a bottom Dock on one chosen display (main display by default); shows live status and "Move Dock back now". Requires Accessibility permission |
 | Codex CLI Monitoring | Enable or disable OpenAI Codex CLI/VSCode session tracking (estimated usage from local logs) |
+| Grok Build Monitoring | Enable or disable Grok Build IDE session tracking from `~/.grok/agent-host-daemon` |
 | Cursor Request Monitoring | Enable or disable Cursor (free/personal plan) request usage tracking. Requires Cursor app login |
 | Gemini Monitoring | Enable or disable Google Gemini usage tracking (estimated usage from local logs) |
 | Launch at Login | Auto-start with macOS |

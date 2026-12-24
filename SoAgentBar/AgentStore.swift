@@ -931,7 +931,7 @@ class AgentStore: ObservableObject {
             }
             let existing = agents.first(where: { $0.id == session.id })
                 ?? agents.flatMap { [$0] + $0.subagents }.first(where: { $0.id == session.id })
-            let elapsed = display.sessionStatus == .running ? (existing?.elapsedSeconds ?? 0) : 0
+            let elapsed = display.displayStatus == .running ? (existing?.elapsedSeconds ?? 0) : 0
             var agent = Agent(
                 id: session.id,
                 name: nameOverride ?? session.displayName,

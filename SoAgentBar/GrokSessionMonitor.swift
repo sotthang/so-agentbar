@@ -251,6 +251,7 @@ final class GrokSessionMonitor: SessionMonitorProtocol {
             sqlitePromptHeads.removeValue(forKey: key)
         }
 
+        results.sort { $0.lastModified > $1.lastModified }
         return results
     }
 
@@ -401,13 +402,7 @@ final class GrokSessionMonitor: SessionMonitorProtocol {
         let meta = metaURL(sessionId: id, root: root)
         let sqlite = sqliteURL(sessionId: id, root: root)
         let transcript = findTranscript(sessionId: id, root: root)
-        let dates = [
-            modificationDate(of: meta),
-            modificationDate(of: sqlite),
-            modificationDate(of: sessionDir.appendingPathComponent("session.sqlite-wal")),
-            transcript.flatMap { modificationDate(of: $0) },
-            loadMeta(sessionId: id, root: root).updatedAt
-        ].compactMap { $0 }
+        let wal = sessionDir.appendingPathComponent("session.sqlite-wal")
         return DiscoveredSession(
             sessionId: id,
             parentSessionId: nil,
@@ -416,8 +411,35 @@ final class GrokSessionMonitor: SessionMonitorProtocol {
             metaURL: fm.fileExists(atPath: meta.path) ? meta : nil,
             sqliteURL: fm.fileExists(atPath: sqlite.path) ? sqlite : nil,
             transcriptURL: transcript,
-            activityDate: dates.max() ?? .distantPast
+            activityDate: sessionActivityDate(
+                metaURL: fm.fileExists(atPath: meta.path) ? meta : nil,
+                sqliteURL: fm.fileExists(atPath: sqlite.path) ? sqlite : nil,
+                walURL: fm.fileExists(atPath: wal.path) ? wal : nil,
+                transcriptURL: transcript,
+                updatedAt: loadMeta(sessionId: id, root: root).updatedAt
+            )
         )
+    }
+
+    /// Recency follows chat metadata and transcripts. SQLite/WAL mtimes move on
+    /// checkpoints even when the chat itself is idle, which would otherwise keep
+    /// old sessions in the 24-hour window and push the live chat out of the menu bar.
+    private func sessionActivityDate(
+        metaURL: URL?,
+        sqliteURL: URL?,
+        walURL: URL?,
+        transcriptURL: URL?,
+        updatedAt: Date?
+    ) -> Date {
+        var dates: [Date] = []
+        if let updatedAt { dates.append(updatedAt) }
+        if let metaURL, let date = modificationDate(of: metaURL) { dates.append(date) }
+        if let transcriptURL, let date = modificationDate(of: transcriptURL) { dates.append(date) }
+        if dates.isEmpty {
+            if let sqliteURL, let date = modificationDate(of: sqliteURL) { dates.append(date) }
+            if let walURL, let date = modificationDate(of: walURL) { dates.append(date) }
+        }
+        return dates.max() ?? .distantPast
     }
 
     private func findTranscript(sessionId: String, root: URL) -> URL? {
@@ -521,7 +543,9 @@ final class GrokSessionMonitor: SessionMonitorProtocol {
 
     private func parseSQLite(url: URL, cacheKey: String, session: inout ClaudeSession) {
         guard let snapshot = GrokSessionSQLite.latestPrompts(databaseURL: url, limit: 12) else { return }
-        if sqlitePromptHeads[cacheKey] == snapshot.headKey, sessionCache[cacheKey] != nil {
+        let headIdentity = snapshot.headIdentity
+        let previousHead = sqlitePromptHeads[cacheKey]
+        if previousHead == headIdentity, sessionCache[cacheKey] != nil {
             return
         }
 
@@ -531,14 +555,26 @@ final class GrokSessionMonitor: SessionMonitorProtocol {
         session.sawErrorEvent = false
         session.sawResultEvent = false
 
-        let eventTime = modificationDate(of: url)
-            ?? modificationDate(of: url.deletingLastPathComponent().appendingPathComponent("session.sqlite-wal"))
-            ?? now()
+        // Grok prompts have no per-line timestamps. session.sqlite mtime lags the
+        // WAL, so a live chat can look idle if status is tied to the database file.
+        // First parse uses meta/transcript activity; later prompt changes use now.
+        let eventTime: Date
+        if previousHead == nil {
+            if session.lastActivity != .distantPast {
+                eventTime = session.lastActivity
+            } else {
+                eventTime = modificationDate(
+                    of: url.deletingLastPathComponent().appendingPathComponent("session.sqlite-wal")
+                ) ?? modificationDate(of: url) ?? now()
+            }
+        } else {
+            eventTime = now()
+        }
 
         for prompt in snapshot.prompts {
             processGrokPrompt(prompt, session: &session, eventTime: eventTime)
         }
-        sqlitePromptHeads[cacheKey] = snapshot.headKey
+        sqlitePromptHeads[cacheKey] = headIdentity
         session.lastContentChange = eventTime
         if session.lastActivity < eventTime {
             session.lastActivity = eventTime
@@ -667,7 +703,10 @@ final class GrokSessionMonitor: SessionMonitorProtocol {
 enum GrokSessionSQLite {
     struct Snapshot {
         let headKey: String
+        let headHash: String
         let prompts: [[String: Any]]
+
+        var headIdentity: String { "\(headKey):\(headHash)" }
     }
 
     static func latestPrompts(databaseURL: URL, limit: Int) -> Snapshot? {
@@ -699,7 +738,7 @@ enum GrokSessionSQLite {
             guard let hash = blobHash(stmt: stmt, column: 1) else { continue }
             rows.append((key, hash))
         }
-        guard let headKey = rows.first?.key else { return nil }
+        guard let head = rows.first else { return nil }
 
         var prompts: [[String: Any]] = []
         for row in rows.reversed() {
@@ -707,7 +746,7 @@ enum GrokSessionSQLite {
                 prompts.append(json)
             }
         }
-        return Snapshot(headKey: headKey, prompts: prompts)
+        return Snapshot(headKey: head.key, headHash: head.hash, prompts: prompts)
     }
 
     private static func blobHash(stmt: OpaquePointer?, column: Int32) -> String? {

@@ -200,10 +200,199 @@ final class GrokSessionMonitorTests: XCTestCase {
         XCTAssertEqual(session?.displayStatus, .running)
     }
 
+    func test_poll_prefersSqliteOverJsonl() throws {
+        let id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        writeSession(id: id, fixture: "responded", title: "JSONL title")
+        try writeSQLiteSession(
+            id: id,
+            title: "SQLite title",
+            prompts: [
+                ["role": "assistant", "content": [
+                    ["type": "tool-call", "toolName": "Shell", "toolCallId": "1"]
+                ]]
+            ]
+        )
+
+        let session = monitor.pollNow().first
+        XCTAssertEqual(session?.title, "SQLite title")
+        XCTAssertEqual(session?.lastEventType, "assistant")
+        XCTAssertTrue(session?.lastAssistantHasToolUse == true)
+        XCTAssertEqual(session?.lastToolName, "shell")
+        XCTAssertEqual(session?.displayStatus, .running)
+        XCTAssertNotEqual(session?.lastAssistantText, "Hi from Grok Build.")
+    }
+
+    func test_poll_sqliteAppendUpdatesStatus() throws {
+        let id = "33333333-2222-3333-4444-555555555555"
+        try writeSQLiteSession(
+            id: id,
+            prompts: [
+                ["role": "assistant", "content": [
+                    ["type": "tool-call", "toolName": "Read", "toolCallId": "1"]
+                ]]
+            ]
+        )
+        XCTAssertEqual(monitor.pollNow().first?.displayStatus, .running)
+
+        try appendSQLitePrompt(
+            id: id,
+            index: 1,
+            prompt: ["role": "assistant", "content": [["type": "text", "text": "Done from SQLite."]]]
+        )
+
+        let session = monitor.pollNow().first
+        XCTAssertEqual(session?.lastEventType, "assistant")
+        XCTAssertFalse(session?.lastAssistantHasToolUse == true)
+        XCTAssertEqual(session?.lastAssistantText, "Done from SQLite.")
+        XCTAssertEqual(session?.displayStatus, .responded)
+    }
+
+    func test_poll_skipsSessionsOlderThan24Hours() {
+        writeSession(id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", fixture: "responded")
+        let staleMonitor = GrokSessionMonitor(
+            roots: [tempDir],
+            now: { Date().addingTimeInterval(86400 + 120) }
+        )
+        XCTAssertTrue(staleMonitor.pollNow().isEmpty)
+    }
+
+    func test_poll_skipsArchivedSqliteSessions() throws {
+        try writeSQLiteSession(
+            id: "44444444-2222-3333-4444-555555555555",
+            archived: true,
+            prompts: [
+                ["role": "assistant", "content": [["type": "text", "text": "Archived."]]]
+            ]
+        )
+        XCTAssertTrue(monitor.pollNow().isEmpty)
+    }
+
+    func test_poll_groupsSqliteSubagentUnderParent() throws {
+        let parent = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        let child = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+        try writeSQLiteSession(
+            id: parent,
+            title: "Parent chat",
+            prompts: [
+                ["role": "assistant", "content": [["type": "text", "text": "Parent done."]]]
+            ]
+        )
+        try writeSQLiteSession(
+            id: child,
+            title: "Subagent review",
+            prompts: [
+                ["role": "assistant", "content": [
+                    ["type": "tool-call", "toolName": "Grep", "toolCallId": "1"]
+                ]]
+            ]
+        )
+        writeSubagentTranscript(parentId: parent, childId: child, fixture: "running")
+
+        let sessions = monitor.pollNow()
+        XCTAssertEqual(sessions.count, 2)
+        let parentSession = sessions.first { $0.id == parent }
+        let childSession = sessions.first { $0.id == child }
+        XCTAssertEqual(parentSession?.isSubagent, false)
+        XCTAssertEqual(childSession?.isSubagent, true)
+        XCTAssertEqual(childSession?.parentSessionId, parent)
+        XCTAssertEqual(childSession?.lastToolName, "grep")
+        XCTAssertEqual(childSession?.displayStatus, .running)
+        XCTAssertEqual(parentSession?.subagentMeta[child]?.description, "Subagent review")
+    }
+
+    func test_poll_staleSqliteMtime_keepsLiveSessionRunning() throws {
+        let id = "55555555-2222-3333-4444-555555555555"
+        try writeSQLiteSession(
+            id: id,
+            prompts: [
+                ["role": "assistant", "content": [
+                    ["type": "tool-call", "toolName": "Shell", "toolCallId": "1"]
+                ]]
+            ]
+        )
+        let dbURL = tempDir
+            .appendingPathComponent("sessions")
+            .appendingPathComponent(id)
+            .appendingPathComponent("session.sqlite")
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-600)],
+            ofItemAtPath: dbURL.path
+        )
+
+        let session = monitor.pollNow().first
+        XCTAssertEqual(session?.displayStatus, .running)
+        XCTAssertLessThan(Date().timeIntervalSince(session?.lastContentChange ?? .distantPast), 5)
+    }
+
+    func test_poll_sqliteCheckpointDoesNotReviveIdleSession() throws {
+        let id = "66666666-2222-3333-4444-555555555555"
+        let stale = Date().addingTimeInterval(-(86400 + 120))
+        try writeSQLiteSession(
+            id: id,
+            updatedAt: stale,
+            prompts: [
+                ["role": "assistant", "content": [["type": "text", "text": "Old chat."]]]
+            ]
+        )
+        let sessionDir = tempDir.appendingPathComponent("sessions").appendingPathComponent(id)
+        try FileManager.default.setAttributes(
+            [.modificationDate: stale],
+            ofItemAtPath: sessionDir.appendingPathComponent("meta.json").path
+        )
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date()],
+            ofItemAtPath: sessionDir.appendingPathComponent("session.sqlite").path
+        )
+
+        XCTAssertTrue(monitor.pollNow().isEmpty)
+    }
+
+    func test_poll_sortsNewestSessionFirst() throws {
+        try writeSQLiteSession(
+            id: "77777777-2222-3333-4444-555555555555",
+            title: "Older chat",
+            updatedAt: Date().addingTimeInterval(-120),
+            prompts: [
+                ["role": "assistant", "content": [["type": "text", "text": "Older."]]]
+            ]
+        )
+        try writeSQLiteSession(
+            id: "88888888-2222-3333-4444-555555555555",
+            title: "Newer chat",
+            updatedAt: Date(),
+            prompts: [
+                ["role": "assistant", "content": [
+                    ["type": "tool-call", "toolName": "Read", "toolCallId": "1"]
+                ]]
+            ]
+        )
+
+        let sessions = monitor.pollNow()
+        XCTAssertEqual(sessions.map(\.id), [
+            "88888888-2222-3333-4444-555555555555",
+            "77777777-2222-3333-4444-555555555555"
+        ])
+    }
+
+    private func writeSubagentTranscript(parentId: String, childId: String, fixture: String) {
+        let dir = tempDir
+            .appendingPathComponent("projects")
+            .appendingPathComponent("Users-test-grok-fixture")
+            .appendingPathComponent("agent-transcripts")
+            .appendingPathComponent(parentId)
+            .appendingPathComponent("subagents")
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let transcript = dir.appendingPathComponent("\(childId).jsonl")
+        try! FileManager.default.copyItem(at: fixtureURL(fixture), to: transcript)
+        try! FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: transcript.path)
+    }
+
     private func writeSQLiteSession(
         id: String,
         title: String = "Grok build IDE session tracking",
         workspace: String = "/tmp/grok-fixture",
+        archived: Bool = false,
+        updatedAt: Date = Date(),
         prompts: [[String: Any]]
     ) throws {
         let sessionDir = tempDir.appendingPathComponent("sessions").appendingPathComponent(id)
@@ -212,9 +401,9 @@ final class GrokSessionMonitorTests: XCTestCase {
             "schemaVersion": 1,
             "sessionId": id,
             "title": title,
-            "isArchived": false,
+            "isArchived": archived,
             "workspacePaths": [workspace],
-            "updatedAtMs": Int(Date().timeIntervalSince1970 * 1000)
+            "updatedAtMs": Int(updatedAt.timeIntervalSince1970 * 1000)
         ]
         try JSONSerialization.data(withJSONObject: meta)
             .write(to: sessionDir.appendingPathComponent("meta.json"))
@@ -223,18 +412,36 @@ final class GrokSessionMonitorTests: XCTestCase {
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(dbURL.path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
-        exec(db, "CREATE TABLE ItemTable (key TEXT, value TEXT)")
-        exec(db, "CREATE TABLE cursorDiskKV (key TEXT, value BLOB)")
+        exec(db, "CREATE TABLE IF NOT EXISTS ItemTable (key TEXT, value TEXT)")
+        exec(db, "CREATE TABLE IF NOT EXISTS cursorDiskKV (key TEXT, value BLOB)")
 
         for (index, prompt) in prompts.enumerated() {
-            let hash = String(format: "%064x", index + 1)
-            let key = String(format: "agentHost:prompt:%012d", index)
-            let blobKey = "agentKv:blob:\(hash)"
-            let payload = try JSONSerialization.data(withJSONObject: prompt)
-            insertBlob(db, key: blobKey, data: payload)
-            insertBlob(db, key: key, data: Data(hexString: hash)!)
+            try insertSQLitePrompt(db, index: index, prompt: prompt)
         }
+        try FileManager.default.setAttributes([.modificationDate: updatedAt], ofItemAtPath: dbURL.path)
+        try FileManager.default.setAttributes(
+            [.modificationDate: updatedAt],
+            ofItemAtPath: sessionDir.appendingPathComponent("meta.json").path
+        )
+    }
+
+    private func appendSQLitePrompt(id: String, index: Int, prompt: [String: Any]) throws {
+        let sessionDir = tempDir.appendingPathComponent("sessions").appendingPathComponent(id)
+        let dbURL = sessionDir.appendingPathComponent("session.sqlite")
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dbURL.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        try insertSQLitePrompt(db, index: index, prompt: prompt)
         try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: dbURL.path)
+    }
+
+    private func insertSQLitePrompt(_ db: OpaquePointer?, index: Int, prompt: [String: Any]) throws {
+        let hash = String(format: "%064x", index + 1)
+        let key = String(format: "agentHost:prompt:%012d", index)
+        let blobKey = "agentKv:blob:\(hash)"
+        let payload = try JSONSerialization.data(withJSONObject: prompt)
+        insertBlob(db, key: blobKey, data: payload)
+        insertBlob(db, key: key, data: Data(hexString: hash)!)
     }
 
     private func exec(_ db: OpaquePointer?, _ sql: String) {

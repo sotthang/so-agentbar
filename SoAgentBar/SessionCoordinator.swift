@@ -106,6 +106,7 @@ final class SessionCoordinator {
         if grokEnabled {
             merged += lastGrokSessions
         }
+        merged.sort { $0.lastModified > $1.lastModified }
         onSessionsChanged?(merged)
     }
 }

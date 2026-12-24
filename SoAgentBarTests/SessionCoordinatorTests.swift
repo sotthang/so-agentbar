@@ -26,15 +26,19 @@ final class SessionCoordinatorTests: XCTestCase {
 
     // MARK: - 헬퍼: ClaudeSession 빌더
 
-    private func makeClaudeSession(id: String = UUID().uuidString, source: SessionSource = .cli) -> ClaudeSession {
+    private func makeClaudeSession(
+        id: String = UUID().uuidString,
+        source: SessionSource = .cli,
+        lastModified: Date = Date()
+    ) -> ClaudeSession {
         ClaudeSession(
             id: id,
             projectDir: "/tmp/project",
             source: source,
             workingPath: "/tmp/project",
-            lastModified: Date(),
-            lastActivity: Date(),
-            lastContentChange: Date()
+            lastModified: lastModified,
+            lastActivity: lastModified,
+            lastContentChange: lastModified
         )
     }
 
@@ -166,6 +170,21 @@ final class SessionCoordinatorTests: XCTestCase {
 
         XCTAssertTrue(codexMock.started,
                       "initialCodexEnabled 기본값 true이므로 start() 시 Codex monitor가 start되어야 한다")
+        XCTAssertTrue(grokMock.started,
+                      "initialGrokEnabled defaults to true, so start() should start the Grok monitor")
+    }
+
+    func test_initialGrokEnabled_defaultIsTrue() {
+        let claudeMock = MockMonitor()
+        let grokMock = MockMonitor()
+        let coordinator = SessionCoordinator(
+            claudeMonitor: claudeMock,
+            grokMonitor: grokMock
+        )
+
+        coordinator.start()
+
+        XCTAssertTrue(grokMock.started, "initialGrokEnabled defaults to true")
     }
 
     // MARK: - stop() 전파
@@ -235,5 +254,35 @@ final class SessionCoordinatorTests: XCTestCase {
 
         XCTAssertTrue(lastReceived.filter { $0.source == .grokBuild }.isEmpty)
         XCTAssertFalse(lastReceived.isEmpty)
+    }
+
+    func test_mergedSessions_areSortedNewestFirst() {
+        let claudeMock = MockMonitor()
+        let grokMock = MockMonitor()
+        let coordinator = SessionCoordinator(
+            claudeMonitor: claudeMock,
+            grokMonitor: grokMock,
+            initialCodexEnabled: false,
+            initialGrokEnabled: true
+        )
+
+        var received: [ClaudeSession] = []
+        coordinator.onSessionsChanged = { received = $0 }
+        coordinator.start()
+
+        let olderClaude = makeClaudeSession(
+            id: "claude-old",
+            source: .cli,
+            lastModified: Date().addingTimeInterval(-120)
+        )
+        let newerGrok = makeClaudeSession(
+            id: "grok-new",
+            source: .grokBuild,
+            lastModified: Date()
+        )
+        claudeMock.emit([olderClaude])
+        grokMock.emit([newerGrok])
+
+        XCTAssertEqual(received.map(\.id), ["grok-new", "claude-old"])
     }
 }
